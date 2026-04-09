@@ -25,9 +25,11 @@ pub mod tpm2 {
     }
 }
 
+use std::path::Path;
 use std::thread;
 use std::sync::mpsc;
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::UnixListener;
+use std::net::Shutdown;
 use std::io::Read;
 
 use tpm2::create_frame;
@@ -68,11 +70,15 @@ fn main() {
 
     //connect to the unix socket
     println!("Connecting to {}...", socket_path_name);
-    let mut stream = UnixStream::connect(socket_path_name).unwrap();
-
+    //remove the socket file if it already exists
+    if Path::new(&socket_path_name).exists() {
+        println!("Socket file already exists, removing...");
+        std::fs::remove_file(&socket_path_name).unwrap();
+    }
+    let listener = UnixListener::bind(socket_path_name).unwrap();
     //open the serial port
     println!("Opening {}...", device_path_name);
-    let mut port = serialport::new(device_path_name, 800000 ).open().unwrap();
+    //let mut port = serialport::new(device_path_name, 800000 ).open().unwrap();
 
     println!("Starting output write...");
     let (tx, rx) = mpsc::sync_channel(1);
@@ -82,18 +88,35 @@ fn main() {
             if let Ok(frame) = rx.try_recv() {
                 internal_led_values = frame;
             }
-            port.write_all(&create_frame(&internal_led_values.to_vec())).unwrap();
+            //port.write_all(&create_frame(&internal_led_values.to_vec())).unwrap();
         }
     });
 
     //read from the socket in a loop
     println!("Starting listener...");
-    loop {
-        let mut buffer = [0; 12288];
-        let bytes_read = stream.read(&mut buffer).unwrap();
-        if bytes_read > 0 {
-            //remap and send
-            let _ = tx.try_send(remap(buffer));
+    for stream in listener.incoming() {
+        match stream {
+            Ok(mut stream) => {
+                println!("New connection!");
+                let mut buffer = [0; 12288];
+                if let Ok(bytes_read) = stream.read(&mut buffer) {
+                    if bytes_read > 0 {
+                        //remap and send
+                        let _ = tx.try_send(remap(buffer));
+                    }
+                } else {
+                    println!("Error reading from socket. Closing connection.");
+                    stream.shutdown(Shutdown::Both).unwrap();
+                    continue;
+                }
+                    
+            }
+            Err(err) => {
+                println!("Error accepting connection: {}", err);
+            }
         }
+        println!("Connection closed, waiting for new connection...");
     }
+    std::thread::sleep(std::time::Duration::from_millis(100));
+
 }
