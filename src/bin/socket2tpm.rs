@@ -78,7 +78,7 @@ fn main() {
     let listener = UnixListener::bind(socket_path_name).unwrap();
     //open the serial port
     println!("Opening {}...", device_path_name);
-    //let mut port = serialport::new(device_path_name, 800000 ).open().unwrap();
+    let mut port = serialport::new(device_path_name, 800000 ).open().unwrap();
 
     println!("Starting output write...");
     let (tx, rx) = mpsc::sync_channel(1);
@@ -88,7 +88,7 @@ fn main() {
             if let Ok(frame) = rx.try_recv() {
                 internal_led_values = frame;
             }
-            //port.write_all(&create_frame(&internal_led_values.to_vec())).unwrap();
+            port.write_all(&create_frame(&internal_led_values.to_vec())).unwrap();
         }
     });
 
