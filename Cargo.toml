@@ -11,3 +11,7 @@ serialport = "4.5.1"
 [[bin]]
 name = "socket2tpm"
 path = "src/bin/socket2tpm.rs"
+
+[[bin]]
+name = "artnet2socket"
+path = "src/bin/artnet2socket.rs"
