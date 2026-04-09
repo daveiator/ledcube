@@ -34,16 +34,14 @@ fn main() {
     loop {
         let mut buffer = [0; 1000];
         let size = udp_port.recv(&mut buffer).unwrap();
-        println!("Received packet of size: {}", size);
         if size > 7 {
             let start_byte = buffer[0];
             let type_byte = buffer[1];
             let _frame_size: u16 = u16::from_be_bytes([buffer[2], buffer[3]]);
-            let packet_number= buffer[4];
+            let packet_number= buffer[4] - 1;
             let total_packets = buffer[5];
             let data = &buffer[6..size - 2];
             let _end_byte = buffer[size - 1];
-            println!("Received packet {}/{} with {} bytes of data", packet_number + 1, total_packets, data.len());
             if start_byte != 0x9C {
                 //invalid packet, ignore
                 continue;

@@ -31,6 +31,7 @@ use std::sync::mpsc;
 use std::os::unix::net::UnixListener;
 use std::net::Shutdown;
 use std::io::Read;
+use std::time::{Duration, Instant};
 
 use tpm2::create_frame;
 
@@ -79,6 +80,8 @@ fn test_remap() {
     println!("{:?}", output);
 }
 
+const TIME_BETWEEN_FRAMES: u64 = 50;
+
 fn main() {
     //get unix socket path from args
     let socket_path_name = std::env::args().nth(1).expect("Please provide a socket path as the first argument");
@@ -98,20 +101,23 @@ fn main() {
     let listener = UnixListener::bind(socket_path_name).unwrap();
     //open the serial port
     println!("Opening {}...", device_path_name);
-    let mut port = serialport::new(device_path_name, 800000 ).open().unwrap();
+    let mut port = serialport::new(device_path_name, 800000).open().unwrap();
 
     println!("Starting output write...");
     let (tx, rx) = mpsc::sync_channel(1);
     let mut internal_led_values: [u8; 12288] = [0; 12288];
     let _ = thread::spawn(move || {
         loop {
+            let timer = Instant::now();
             if let Ok(frame) = rx.try_recv() {
                 internal_led_values = frame;
             }
             port.write_all(&create_frame(&internal_led_values.to_vec())).unwrap();
+            if timer.elapsed() < Duration::from_millis(TIME_BETWEEN_FRAMES) {
+                std::thread::sleep(Duration::from_millis(TIME_BETWEEN_FRAMES) - timer.elapsed());
+            }
         }
     });
-
     //read from the socket in a loop
     println!("Starting listener...");
     for stream in listener.incoming() {
@@ -119,20 +125,21 @@ fn main() {
             Ok(mut stream) => {
                 println!("New connection!");
                 let mut buffer = [0; 12288];
-                if let Ok(bytes_read) = stream.read(&mut buffer) {
-                    if bytes_read > 0 {
-                        //remap and send
-                        if mapping_type == MappingType::XYZ {
-                            buffer = remap(buffer);
+                loop {
+                    if let Ok(bytes_read) = stream.read(&mut buffer) {
+                        if bytes_read > 0 {
+                            //remap and send
+                            if mapping_type == MappingType::XYZ {
+                                buffer = remap(buffer);
+                            }
+                            let _ = tx.try_send(buffer);
+                            continue;
                         }
-                        let _ = tx.try_send(buffer);
                     }
-                } else {
                     println!("Error reading from socket. Closing connection.");
                     stream.shutdown(Shutdown::Both).unwrap();
-                    continue;
-                }
-                    
+                    break;
+                }     
             }
             Err(err) => {
                 println!("Error accepting connection: {}", err);
