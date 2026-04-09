@@ -1,12 +1,13 @@
 [package]
 name = "ledcube"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 
 [dependencies]
 artnet_protocol = "0.4.3"
 artnet_reciever = "0.3.0"
 serialport = "4.5.1"
+socket2 = "0.6.3"
 
 [[bin]]
 name = "socket2tpm"
@@ -15,3 +16,7 @@ path = "src/bin/socket2tpm.rs"
 [[bin]]
 name = "artnet2socket"
 path = "src/bin/artnet2socket.rs"
+
+[[bin]]
+name = "tpmnet2socket"
+path = "src/bin/tpmnet2socket.rs"
