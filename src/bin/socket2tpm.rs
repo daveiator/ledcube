@@ -36,10 +36,28 @@ pub const MAPPING_LUT: [usize; 4096] = [0, 31, 32, 63, 64, 95, 96, 127, 128, 159
 
 fn remap(values: [u8; 12288]) -> [u8; 12288] {
     let mut remapped_values: [u8; 12288] = [0; 12288];
-    for i in 0..12288 {
-        remapped_values[MAPPING_LUT[i]] = values[i];
+    for i in 0..4096 {
+        remapped_values[MAPPING_LUT[i] * 3] = values[i * 3];
+        remapped_values[MAPPING_LUT[i] * 3 + 1] = values[i * 3 + 1];
+        remapped_values[MAPPING_LUT[i] * 3 + 2] = values[i * 3 + 2];
     }
     remapped_values
+}
+
+#[test]
+fn test_remap() {
+    let mut input: [u8; 12288] = [0; 12288];
+    //artnet address 1:
+    input[3] = 1;
+    input[4] = 2;
+    input[5] = 3;
+    println!("Input: {:?}", input);
+    let output = remap(input);
+    //should be remapped to 31:
+    assert_eq!(output[31 * 3], 1);
+    assert_eq!(output[31 * 3 + 1], 2);
+    assert_eq!(output[31 * 3 + 2], 3);
+    println!("{:?}", output);
 }
 
 fn main() {
