@@ -7,7 +7,11 @@ edition = "2024"
 artnet_protocol = "0.4.3"
 artnet_reciever = "0.3.0"
 serialport = "4.5.1"
-socket2 = "0.6.3"
+socket2 = "0.6.4"
+tokio = { version = "1.52", features = ["full"] }
+warp = "0.3.7"
+futures-util = "0.3"
+rust-embed = "8.11.0"
 
 [[bin]]
 name = "socket2tpm"
@@ -20,3 +24,7 @@ path = "src/bin/artnet2socket.rs"
 [[bin]]
 name = "tpmnet2socket"
 path = "src/bin/tpmnet2socket.rs"
+
+[[bin]]
+name = "virtualcube"
+path = "src/bin/visualizer/virtualcube.rs"
