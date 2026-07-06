@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <link rel="icon" href="data:image/png;base64,iVBORw0KGgo=">
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>LED Cube Web Visualizer</title>
+        <style>
+            html, body { margin: 0; height: 100%; overflow: hidden; background: #111; color: #eee; font-family: system-ui, sans-serif; }
+            header { position: fixed; left: 0; right: 0; top: 0; display:flex; align-items:center; justify-content:flex-start; padding: 10px 16px; background: rgba(10,10,10,0.92); backdrop-filter: blur(10px); z-index: 20; gap: 20px; }
+            header .title { font-weight: 700; font-size: 16px; letter-spacing: 0.02em; }
+            header .meta { font-size: 13px; color: #bbb; margin-top: 2px; }
+            #status { display: inline-flex; align-items: center; padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: 0.01em; transition: background 120ms ease, color 120ms ease; }
+            #status.connected { background: rgba(46, 204, 113, 0.18); color: #b8f3c7; }
+            #status.disconnected { background: rgba(255, 99, 71, 0.16); color: #ffd3c4; }
+            #status.connecting { background: rgba(255, 255, 255, 0.08); color: #ddd; }
+            #fpsBadge { display: inline-flex; align-items: center; padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: 0.01em; background: rgba(255,255,255,0.08); color: #ddd; }
+            #headerControls { margin-left: auto; display: flex; align-items: center; gap: 20px; }
+            #bgControl { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #ddd; }
+            #bgIntensity { width: 80px; }
+            #scaleControl { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+            #scaleSlider { width: 80px; }
+            #canvas { display: block; width: 100vw; height: 100vh; margin-top:48px; }
+            @media (max-width: 640px) {
+            header { flex-wrap: wrap; padding: 10px 12px; gap: 12px; }
+            header .title { font-size: 14px; }
+            header .meta { font-size: 12px; }
+            #status, #fpsBadge { font-size: 11px; padding: 4px 10px; }
+            #headerControls { width: 100%; justify-content: flex-end; gap: 12px; }
+            #bgControl, #scaleControl { flex: 1 1 auto; justify-content: flex-end; min-width: 0; }
+            #bgControl label, #scaleControl label { white-space: nowrap; }
+            #bgIntensity, #scaleSlider { width: 100%; max-width: 140px; }
+            }
+            #axisGizmo { position: fixed; left: 12px; bottom: 58px; width: 140px; height: 140px; background: rgba(0,0,0,0.45); border-radius: 12px; z-index: 30; pointer-events: none; }
+            footer { position: fixed; right: 12px; bottom: 12px; padding: 8px 12px; background: rgba(0,0,0,0.6); border-radius: 8px; font-size: 13px; }
+        </style>
+    </head>
+    <body>
+        <header>
+            <div>
+                <div class="title">LED Cube Visualizer</div>
+                <div class="meta">virtualcube v0.1.0</div>
+            </div>
+            <div id="status" class="connecting">Connecting...</div>
+            <div id="fpsBadge">FPS: 0</div>
+            <div id="headerControls">
+                <div id="bgControl">
+                    <label for="bgIntensity">Background</label>
+                    <input id="bgIntensity" type="range" min="0" max="0.5" step="0.001" value="0.0666667" />
+                </div>
+                <div id="scaleControl">
+                    <label for="scaleSlider">Zoom</label>
+                    <input id="scaleSlider" type="range" min="120" max="1000" step="10" value="520" />
+                    <span id="scaleValue">520</span>
+                </div>
+            </div>
+        </header>
+        <canvas id="axisGizmo" width="140" height="140"></canvas>
+        <canvas id="canvas"></canvas>
+        <footer>Drag to rotate, wheel to zoom.</footer>
+        <script>
+            const canvas = document.getElementById('canvas');
+            const axisGizmo = document.getElementById('axisGizmo');
+            const status = document.getElementById('status');
+            const ctx = canvas.getContext('2d');
+            const gizmoCtx = axisGizmo.getContext('2d');
+            let width = canvas.clientWidth;
+            let height = canvas.clientHeight;
+            canvas.width = width * window.devicePixelRatio;
+            canvas.height = height * window.devicePixelRatio;
+            ctx.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
+
+            const CUBE_SIZE = 16;
+            const FRAME_LENGTH = CUBE_SIZE * CUBE_SIZE * CUBE_SIZE * 3;
+            let frame = new Uint8Array(FRAME_LENGTH);
+            let connected = false;
+            let rotateX = 0.5;
+            let rotateY = 0.5;
+            let scale = 520;
+            let dragging = false;
+            let lastX = 0;
+            let lastY = 0;
+            let receivedFrames = 0;
+            let fps = 0;
+
+            // idArray maps incoming frame ordering to rendered point ids
+            const idArray = new Uint16Array(CUBE_SIZE ** 3);
+            const points = [];
+            for (let z = 0; z < CUBE_SIZE; z++) {
+                for (let y = 0; y < CUBE_SIZE; y++) {
+                    for (let x = 0; x < CUBE_SIZE; x++) {
+                        const linear = z * CUBE_SIZE * CUBE_SIZE + y * CUBE_SIZE + x;
+                        idArray[linear] = linear;
+                        points.push({ x: x - (CUBE_SIZE - 1) / 2, y: y - (CUBE_SIZE - 1) / 2, z: z - (CUBE_SIZE - 1) / 2, linear });
+                    }
+                }
+            }
+
+            function project3d(x, y, z, scaleValue, centerX, centerY) {
+            const cosY = Math.cos(rotateY);
+            const sinY = Math.sin(rotateY);
+            const dx = x * cosY - y * sinY;
+            const dy = x * sinY + y * cosY;
+            const cosX = Math.cos(rotateX);
+            const sinX = Math.sin(rotateX);
+            const dz = z * cosX - dy * sinX;
+            const dy2 = z * sinX + dy * cosX;
+            const factor = scaleValue / (dy2 + 50);
+            return {
+                x: dx * factor + centerX,
+                y: -dz * factor + centerY,
+                depth: dy2,
+            };
+            }
+
+            function project(x, y, z) {
+            return project3d(x, y, z, scale, width / 2, height / 2);
+            }
+
+            function drawGizmo() {
+            const gizmoWidth = axisGizmo.width;
+            const gizmoHeight = axisGizmo.height;
+            const centerX = gizmoWidth / 2;
+            const centerY = gizmoHeight / 2;
+            const axisScale = Math.min(gizmoWidth, gizmoHeight) * 1.64;
+            gizmoCtx.clearRect(0, 0, gizmoWidth, gizmoHeight);
+            gizmoCtx.strokeStyle = 'rgba(255,255,255,0.75)';
+            gizmoCtx.lineWidth = 3;
+            const origin = project3d(0, 0, 0, axisScale, centerX, centerY);
+            const xEnd = project3d(10, 0, 0, axisScale, centerX, centerY);
+            const yEnd = project3d(0, 10, 0, axisScale, centerX, centerY);
+            const zEnd = project3d(0, 0, 10, axisScale, centerX, centerY);
+
+            gizmoCtx.beginPath();
+            gizmoCtx.strokeStyle = 'rgba(255,80,80,0.95)';
+            gizmoCtx.moveTo(origin.x, origin.y);
+            gizmoCtx.lineTo(xEnd.x, xEnd.y);
+            gizmoCtx.stroke();
+            gizmoCtx.beginPath();
+            gizmoCtx.strokeStyle = 'rgba(80,255,80,0.95)';
+            gizmoCtx.moveTo(origin.x, origin.y);
+            gizmoCtx.lineTo(yEnd.x, yEnd.y);
+            gizmoCtx.stroke();
+            gizmoCtx.beginPath();
+            gizmoCtx.strokeStyle = 'rgba(100,180,255,0.95)';
+            gizmoCtx.moveTo(origin.x, origin.y);
+            gizmoCtx.lineTo(zEnd.x, zEnd.y);
+            gizmoCtx.stroke();
+
+            gizmoCtx.font = 'bold 12px system-ui, sans-serif';
+            gizmoCtx.fillStyle = 'rgba(255,80,80,0.95)';
+            gizmoCtx.fillText('X', xEnd.x + 10, xEnd.y + 4);
+            gizmoCtx.fillStyle = 'rgba(80,255,80,0.95)';
+            gizmoCtx.fillText('Y', yEnd.x + 10, yEnd.y + 4);
+            gizmoCtx.fillStyle = 'rgba(100,180,255,0.95)';
+            gizmoCtx.fillText('Z', zEnd.x + 10, zEnd.y + 4);
+            }
+
+            function resize() {
+            width = canvas.clientWidth;
+            height = canvas.clientHeight;
+            canvas.width = width * window.devicePixelRatio;
+            canvas.height = height * window.devicePixelRatio;
+            ctx.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
+            }
+
+            window.addEventListener('resize', resize);
+            canvas.addEventListener('mousedown', (event) => {
+            dragging = true;
+            lastX = event.clientX;
+            lastY = event.clientY;
+            });
+            canvas.addEventListener('touchstart', (event) => {
+            if (event.touches.length !== 1) return;
+            dragging = true;
+            lastX = event.touches[0].clientX;
+            lastY = event.touches[0].clientY;
+            });
+            window.addEventListener('mouseup', () => dragging = false);
+            window.addEventListener('touchend', () => dragging = false);
+            window.addEventListener('mousemove', (event) => {
+            if (!dragging) return;
+            const dx = event.clientX - lastX;
+            const dy = event.clientY - lastY;
+            lastX = event.clientX;
+            lastY = event.clientY;
+            rotateY += dx * 0.01;
+            rotateX -= dy * 0.01;
+            });
+            window.addEventListener('touchmove', (event) => {
+            if (!dragging || event.touches.length !== 1) return;
+            const touch = event.touches[0];
+            const dx = touch.clientX - lastX;
+            const dy = touch.clientY - lastY;
+            lastX = touch.clientX;
+            lastY = touch.clientY;
+            rotateY += dx * 0.01;
+            rotateX -= dy * 0.01;
+            event.preventDefault();
+            }, { passive: false });
+            const scaleSlider = document.getElementById('scaleSlider');
+            const scaleValue = document.getElementById('scaleValue');
+            const bgIntensity = document.getElementById('bgIntensity');
+
+            function updateBackgroundIntensity(value) {
+            const intensity = Math.round(value * 255);
+            document.body.style.background = `rgb(${intensity}, ${intensity}, ${intensity})`;
+            }
+
+            if (bgIntensity) {
+            updateBackgroundIntensity(Number(bgIntensity.value));
+            bgIntensity.addEventListener('input', (event) => {
+                updateBackgroundIntensity(Number(event.target.value));
+            });
+            }
+
+            window.addEventListener('wheel', (event) => {
+            event.preventDefault();
+            scale = Math.min(Math.max(scale - event.deltaY * 0.3, 120), 1000);
+            const roundedScale = Math.round(scale);
+            scaleSlider.value = roundedScale;
+            scaleValue.textContent = roundedScale;
+            });
+
+            scaleSlider.addEventListener('input', (event) => {
+            scale = Number(event.target.value);
+            scaleValue.textContent = Math.round(scale);
+            });
+
+            function draw() {
+            ctx.clearRect(0, 0, width, height);
+            const projected = points.map((point) => {
+                const p = project(point.x, point.y, point.z);
+                return { ...point, ...p };
+            });
+            projected.sort((a, b) => a.depth - b.depth);
+
+            for (const p of projected) {
+                const offsetIndex = idArray[p.linear] ?? p.linear;
+                const offset = offsetIndex * 3;
+                // LED TYPE: RGB
+                const r = frame[offset] ?? 0;
+                const g = frame[offset + 1] ?? 0;
+                const b = frame[offset + 2] ?? 0;
+                ctx.beginPath();
+                ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+                ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            drawGizmo();
+
+            status.textContent = connected ? 'Connected to WebSocket' : 'Waiting for WebSocket...';
+            requestAnimationFrame(draw);
+            }
+
+            function connectWebSocket() {
+            const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const wsUrl = `${protocol}//${location.host}/ws`;
+            const socket = new WebSocket(wsUrl);
+            socket.binaryType = 'arraybuffer';
+
+            socket.addEventListener('open', () => {
+                connected = true;
+                status.textContent = 'WebSocket connected';
+                status.classList.remove('connecting', 'disconnected');
+                status.classList.add('connected');
+            });
+
+            socket.addEventListener('message', (event) => {
+                const data = new Uint8Array(event.data);
+                if (data.length === FRAME_LENGTH) {
+                frame.set(data);
+                receivedFrames += 1;
+                }
+            });
+
+            socket.addEventListener('close', () => {
+                connected = false;
+                status.textContent = 'WebSocket closed, reconnecting...';
+                status.classList.remove('connected', 'connecting');
+                status.classList.add('disconnected');
+                setTimeout(connectWebSocket, 1000);
+            });
+
+            socket.addEventListener('error', () => {
+                connected = false;
+                status.textContent = 'WebSocket error, retrying...';
+                status.classList.remove('connected', 'connecting');
+                status.classList.add('disconnected');
+            });
+            }
+
+            setInterval(() => {
+                fps = receivedFrames;
+                receivedFrames = 0;
+                const fpsBadge = document.getElementById('fpsBadge');
+                if (fpsBadge) {
+                fpsBadge.textContent = fps === 0 ? 'No incoming data' : `FPS: ${fps}`;
+                }
+            }, 1000);
+
+            resize();
+            connectWebSocket();
+            draw();
+        </script>
+    </body>
+</html>
