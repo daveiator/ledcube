@@ -31,7 +31,7 @@
             #bgControl label, #scaleControl label { white-space: nowrap; }
             #bgIntensity, #scaleSlider { width: 100%; max-width: 140px; }
             }
-            #axisGizmo { position: fixed; left: 12px; bottom: 58px; width: 140px; height: 140px; background: rgba(0,0,0,0.45); border-radius: 12px; z-index: 30; pointer-events: none; }
+            #axisGizmo { position: fixed; left: 12px; bottom: 58px; width: 140px; height: 140px; z-index: 30; pointer-events: none; }
             footer { position: fixed; right: 12px; bottom: 12px; padding: 8px 12px; background: rgba(0,0,0,0.6); border-radius: 8px; font-size: 13px; }
         </style>
     </head>
@@ -50,8 +50,8 @@
                 </div>
                 <div id="scaleControl">
                     <label for="scaleSlider">Zoom</label>
-                    <input id="scaleSlider" type="range" min="120" max="1000" step="10" value="520" />
-                    <span id="scaleValue">520</span>
+                    <input id="scaleSlider" type="range" min="50" max="200" step="1" value="100" />
+                    <span id="scaleValue">100%</span>
                 </div>
             </div>
         </header>
@@ -72,11 +72,24 @@
 
             const CUBE_SIZE = 16;
             const FRAME_LENGTH = CUBE_SIZE * CUBE_SIZE * CUBE_SIZE * 3;
+            const SCALE_MIN = 1000;
+            const SCALE_MAX = 2000;
+            const PERCENT_MIN = 50;
+            const PERCENT_MAX = 200;
+            const SCALE_RANGE = SCALE_MAX - SCALE_MIN;
+            const PERCENT_RANGE = PERCENT_MAX - PERCENT_MIN;
+            function scalePercentToValue(percent) {
+                return SCALE_MIN + ((percent - PERCENT_MIN) * SCALE_RANGE) / PERCENT_RANGE;
+            }
+            function scaleValueToPercent(value) {
+                return PERCENT_MIN + ((value - SCALE_MIN) * PERCENT_RANGE) / SCALE_RANGE;
+            }
             let frame = new Uint8Array(FRAME_LENGTH);
             let connected = false;
             let rotateX = 0.5;
             let rotateY = 0.5;
-            let scale = 520;
+            let scalePercent = 100;
+            let scale = scalePercentToValue(scalePercent);
             let dragging = false;
             let lastX = 0;
             let lastY = 0;
@@ -201,6 +214,13 @@
             const scaleSlider = document.getElementById('scaleSlider');
             const scaleValue = document.getElementById('scaleValue');
             const bgIntensity = document.getElementById('bgIntensity');
+            const initialPercent = Math.round(scalePercent);
+            if (scaleSlider) {
+                scaleSlider.value = initialPercent;
+            }
+            if (scaleValue) {
+                scaleValue.textContent = `${initialPercent}%`;
+            }
 
             function updateBackgroundIntensity(value) {
             const intensity = Math.round(value * 255);
@@ -216,15 +236,18 @@
 
             window.addEventListener('wheel', (event) => {
             event.preventDefault();
-            scale = Math.min(Math.max(scale - event.deltaY * 0.3, 120), 1000);
-            const roundedScale = Math.round(scale);
-            scaleSlider.value = roundedScale;
-            scaleValue.textContent = roundedScale;
+            scale = Math.min(Math.max(scale - event.deltaY * 0.3, SCALE_MIN), SCALE_MAX);
+            scalePercent = Math.min(Math.max(Math.round(scaleValueToPercent(scale)), PERCENT_MIN), PERCENT_MAX);
+            scale = scalePercentToValue(scalePercent);
+            scaleSlider.value = scalePercent;
+            scaleValue.textContent = `${scalePercent}%`;
             });
 
             scaleSlider.addEventListener('input', (event) => {
-            scale = Number(event.target.value);
-            scaleValue.textContent = Math.round(scale);
+            const percent = Math.min(Math.max(Number(event.target.value), PERCENT_MIN), PERCENT_MAX);
+            scalePercent = percent;
+            scale = scalePercentToValue(percent);
+            scaleValue.textContent = `${Math.round(percent)}%`;
             });
 
             function draw() {
