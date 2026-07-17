@@ -38,10 +38,9 @@ fn main() {
             let start_byte = buffer[0];
             let type_byte = buffer[1];
             let _frame_size: u16 = u16::from_be_bytes([buffer[2], buffer[3]]);
-            let packet_number= buffer[4] - 1;
-            let total_packets = buffer[5];
-            let data = &buffer[6..size - 2];
-            let _end_byte = buffer[size - 1];
+            let packet_number= buffer[4].saturating_sub(1) as usize;
+            let total_packets = buffer[5] as usize;
+            let data = &buffer[6..size.saturating_sub(1)];
             if start_byte != 0x9C {
                 //invalid packet, ignore
                 continue;
