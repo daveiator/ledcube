@@ -62,7 +62,11 @@ fn main() {
                 continue;
             }
 
-            
+            if packet_number == 0 {
+                //reset values and blocks received on first packet
+                values = [0; 12288];
+                blocks_recieved = [false; 16];
+            }            
 
             values[(packet_number as usize) * 768..(packet_number as usize) * 768 + data.len()].copy_from_slice(data);
             blocks_recieved[packet_number as usize] = true;

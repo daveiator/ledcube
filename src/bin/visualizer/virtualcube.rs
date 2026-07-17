@@ -181,6 +181,13 @@ async fn run_tmpnet_listener(
                 if data.len() > PACKET_DATA_SIZE {
                     continue;
                 }
+
+                if packet_number == 0 {
+                    values.fill(0);
+                    received.fill(false);
+                }
+
+
                 let start = packet_number * PACKET_DATA_SIZE;
                 values[start..start + data.len()].copy_from_slice(data);
                 received[packet_number] = true;
